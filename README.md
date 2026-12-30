@@ -1,6 +1,8 @@
+**This app has not been thoroughly tested and may have errors. It was built for personal use and simply uploaded to be available for public use.**
+
 # Desktop Widget App
 
-Four small desktop widgets for Windows in one lightweight program: **clipboard history**, an **RSS feed reader**, **sticky notes**, and a **currency tracker**. Each widget is its own resizable, see-through window that you can snap to the others and resize together.
+Four small desktop widgets for Windows in one lightweight program: **clipboard history**, an **RSS feed reader**, **sticky notes**, and a **currency tracker**. Each widget is its own resizable, see-through window that you can snap to the others.
 
 ![The four widgets side by side, shown with dummy data](Screenshots/Desktop%20Widgets.png)
 
