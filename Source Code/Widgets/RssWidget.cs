@@ -28,7 +28,7 @@ namespace DesktopWidgetApp
         private DispatcherTimer _timer;
         private bool _loading;
 
-        private sealed class Headline { public string Title, Link, Source; public DateTimeOffset? Date; }
+        private sealed class Headline { public string Title, Link, Source, Version; public DateTimeOffset? Date; }
 
         private static HttpClient CreateClient()
         {
@@ -74,6 +74,10 @@ namespace DesktopWidgetApp
         private IEnumerable<string> FeedUrls() =>
             Cfg.Opt("Feeds", DefaultFeeds).Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries).Select(s => s.Trim()).Where(s => s.StartsWith("http", StringComparison.OrdinalIgnoreCase)).Distinct();
 
+        // comma-separated words from an option; a headline is matched by any of them, ignoring case
+        private List<string> Keywords(string option) =>
+            Cfg.Opt(option, "").Split(new[] { ',', '\n', '\r' }, StringSplitOptions.RemoveEmptyEntries).Select(s => s.Trim()).Where(s => s.Length > 0).ToList();
+
         private async Task RefreshAsync()
         {
             if (_loading) return;
@@ -84,7 +88,11 @@ namespace DesktopWidgetApp
                 var urls = FeedUrls().ToList();
                 if (urls.Count == 0) { _status.Text = "No feed address set. Open this widget's settings (gear)."; return; }
                 var results = await Task.WhenAll(urls.Select(FetchFeed));
-                var all = results.SelectMany(r => r.items).OrderByDescending(h => h.Date ?? DateTimeOffset.MinValue).Take(Math.Max(5, Math.Min(200, Cfg.OptInt("MaxItems", 40)))).ToList();
+                var inc = Keywords("Include"); var exc = Keywords("Exclude");
+                int perFeed = Math.Max(1, Cfg.OptInt("MaxPerFeed", 8));          // no single feed may fill the list
+                var all = results.SelectMany(r => r.items.OrderByDescending(h => h.Date ?? DateTimeOffset.MinValue).Take(perFeed))
+                    .Where(h => (inc.Count == 0 || inc.Any(k => h.Title.IndexOf(k, StringComparison.OrdinalIgnoreCase) >= 0)) && !exc.Any(k => h.Title.IndexOf(k, StringComparison.OrdinalIgnoreCase) >= 0))
+                    .OrderByDescending(h => h.Date ?? DateTimeOffset.MinValue).Take(Math.Max(5, Math.Min(200, Cfg.OptInt("MaxItems", 40)))).ToList();
                 var failed = results.Where(r => r.error != null).Select(r => r.error).ToList();
 
                 _list.Children.Clear();
@@ -115,7 +123,16 @@ namespace DesktopWidgetApp
                     foreach (var e in root.Elements(atom + "entry"))
                     {
                         var link = e.Elements(atom + "link").FirstOrDefault(l => (string)l.Attribute("rel") == null || (string)l.Attribute("rel") == "alternate") ?? e.Element(atom + "link");
-                        items.Add(new Headline { Title = Clean((string)e.Element(atom + "title")), Link = (string)link?.Attribute("href"), Source = source, Date = ParseDate((string)e.Element(atom + "updated") ?? (string)e.Element(atom + "published")) });
+                        string title = Clean((string)e.Element(atom + "title")), version = null, src = source;
+                        if (source.StartsWith("Release notes from ") && Regex.IsMatch(title, @"^v?\d+(\.\d+)+"))
+                        {
+                            // a GitHub release: a bare version number says nothing, so use what changed as the headline
+                            src = source.Substring("Release notes from ".Length); version = title;
+                            string summary = ReleaseSummary((string)e.Element(atom + "content"), out bool onlyBoilerplate);
+                            if (onlyBoilerplate) continue;                       // "bug fixes and improvements" only: not news
+                            if (summary != null) title = summary;
+                        }
+                        items.Add(new Headline { Title = title, Version = version, Link = (string)link?.Attribute("href"), Source = src, Date = ParseDate((string)e.Element(atom + "updated") ?? (string)e.Element(atom + "published")) });
                     }
                 }
                 else                                                         // RSS 2.0 / RDF
@@ -131,6 +148,21 @@ namespace DesktopWidgetApp
                 return (items.Where(h => !string.IsNullOrWhiteSpace(h.Title)).ToList(), null);
             }
             catch (Exception ex) { return (new List<Headline>(), url + ": " + ex.Message); }
+        }
+
+        // first one or two bullet points of a release's notes, joined with "; " and cut to about 170 characters. Returns null when the notes have no
+        // bullet list (the caller then keeps the version number). onlyBoilerplate is true when every bullet is a generic "bug fixes" line.
+        private static string ReleaseSummary(string html, out bool onlyBoilerplate)
+        {
+            onlyBoilerplate = false;
+            if (string.IsNullOrWhiteSpace(html)) return null;
+            var bullets = Regex.Matches(html, @"<li>(.*?)</li>", RegexOptions.Singleline | RegexOptions.IgnoreCase).Cast<Match>()
+                .Select(m => Regex.Replace(Clean(m.Groups[1].Value), @"\s+", " ")).Where(s => s.Length > 0).ToList();
+            if (bullets.Count == 0) return null;
+            var real = bullets.Where(b => !Regex.IsMatch(b, @"^(minor )?(bug ?fix(es)?|fixes)( and (reliability|stability|performance|other) improvements)?\.?$", RegexOptions.IgnoreCase)).ToList();
+            if (real.Count == 0) { onlyBoilerplate = true; return null; }
+            string text = string.Join("; ", real.Take(2));
+            return text.Length > 170 ? text.Substring(0, 167).TrimEnd() + "…" : text;
         }
 
         private static string Clean(string s) => s == null ? "" : Regex.Replace(WebUtility.HtmlDecode(s), "<[^>]+>", "").Trim();
@@ -153,7 +185,7 @@ namespace DesktopWidgetApp
         {
             var title = Ui.Text(h.Title, 13, weight: FontWeights.SemiBold);
             title.MaxHeight = 52; title.TextTrimming = TextTrimming.CharacterEllipsis;
-            var meta = Ui.Text((h.Source.Length > 30 ? h.Source.Substring(0, 30) + "…" : h.Source) + (h.Date != null ? "  ·  " + Ago(h.Date) : ""), 10.5, dim: true);
+            var meta = Ui.Text((h.Source.Length > 30 ? h.Source.Substring(0, 30) + "…" : h.Source) + (h.Version != null ? "  ·  " + h.Version : "") + (h.Date != null ? "  ·  " + Ago(h.Date) : ""), 10.5, dim: true);
             meta.TextWrapping = TextWrapping.NoWrap; meta.TextTrimming = TextTrimming.CharacterEllipsis;
             var stack = new StackPanel(); stack.Children.Add(title); stack.Children.Add(meta);
             var card = new Border { CornerRadius = new CornerRadius(6), Padding = new Thickness(8, 5, 8, 5), Margin = new Thickness(0, 0, 0, 3), Background = Brushes.Transparent, Child = stack, Cursor = Cursors.Hand, ToolTip = h.Title };
@@ -175,6 +207,16 @@ namespace DesktopWidgetApp
             feeds.LostFocus += (s, e) => { Cfg.SetOpt("Feeds", feeds.Text.Trim()); OnOptionsChanged(); };
             p.Children.Add(feeds);
 
+            foreach (var (opt, label, hint) in new[] { ("Include", "Only show headlines containing", "e.g. release, launches, outperforms, benchmark, new model (empty = show everything)"), ("Exclude", "Hide headlines containing", "e.g. interview, podcast, weblog") })
+            {
+                p.Children.Add(new TextBlock { Text = label + " (separate words with commas)", Foreground = ModernWindow.MutedBrush, Margin = new Thickness(0, 10, 0, 2) });
+                var box = new TextBox { Text = Cfg.Opt(opt, ""), Padding = new Thickness(4) };
+                string key = opt;
+                box.LostFocus += (s, e) => { Cfg.SetOpt(key, box.Text.Trim()); OnOptionsChanged(); };
+                p.Children.Add(box);
+                p.Children.Add(new TextBlock { Text = hint, Foreground = ModernWindow.MutedBrush, FontSize = 11.5, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 0) });
+            }
+
             var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 10, 0, 0) };
             var minutes = new TextBox { Text = Cfg.Opt("RefreshMinutes", "15"), Width = 50, Padding = new Thickness(4, 2, 4, 2) };
             var max = new TextBox { Text = Cfg.Opt("MaxItems", "40"), Width = 50, Padding = new Thickness(4, 2, 4, 2) };
@@ -186,6 +228,14 @@ namespace DesktopWidgetApp
             row.Children.Add(max);
             row.Children.Add(new TextBlock { Text = "headlines", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 0, 0) });
             p.Children.Add(row);
+
+            var perFeedRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 10, 0, 0) };
+            var perFeed = new TextBox { Text = Cfg.Opt("MaxPerFeed", "8"), Width = 50, Padding = new Thickness(4, 2, 4, 2) };
+            perFeed.LostFocus += (s, e) => { if (int.TryParse(perFeed.Text, out int n)) { n = Math.Max(1, Math.Min(200, n)); Cfg.SetOpt("MaxPerFeed", n.ToString()); perFeed.Text = n.ToString(); OnOptionsChanged(); } };
+            perFeedRow.Children.Add(new TextBlock { Text = "At most", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0) });
+            perFeedRow.Children.Add(perFeed);
+            perFeedRow.Children.Add(new TextBlock { Text = "headlines from any one feed", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 0, 0) });
+            p.Children.Add(perFeedRow);
             return p;
         }
     }

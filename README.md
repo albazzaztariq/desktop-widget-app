@@ -9,7 +9,7 @@ Four small desktop widgets for Windows in one lightweight program: **clipboard h
 | Widget | What it does |
 |---|---|
 | **Clipboard History** | Lists what you copy, newest first. Click an entry to copy it again, pin the ones you want to keep (pinned entries stay at the top and survive "Clear all"), remove single entries. Text only. |
-| **RSS Feed** | Headlines from one or more RSS or Atom feeds, merged and sorted by date. Click a headline to open it in your browser. |
+| **RSS Feed** | Headlines from one or more RSS or Atom feeds, merged and sorted by date. Click a headline to open it in your browser. Filter by words to show or hide, and cap how many headlines one feed can contribute. GitHub release feeds (`https://github.com/OWNER/REPO/releases.atom`) show the first bullets of the release notes instead of the bare version number. |
 | **Sticky Notes** | Any number of notes in one widget, saved as you type. |
 | **Currency** | One currency pair (default EUR/USD, with quick picks for USD/JOD and JPY/USD): today's rate and the change over the last 1, 6 and 12 months. Rates come from the free, key-less [fawazahmed0 currency-api](https://github.com/fawazahmed0/exchange-api). |
 
