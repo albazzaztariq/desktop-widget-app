@@ -25,7 +25,7 @@ namespace DesktopWidgetApp
             new WidgetDef { Id = "notes", Title = "Sticky Notes", Description = "Notes that save as you type.",
                 DefaultWidth = 300, DefaultHeight = 320, DefaultBackground = "#1B1F2A", DefaultForeground = "#E8EAF0", Create = () => new NotesWidget() },
             new WidgetDef { Id = "currency", Title = "Currency", Description = "One currency pair: rate now and the change over 1, 6 and 12 months.",
-                DefaultWidth = 310, DefaultHeight = 250, DefaultBackground = "#1B1F2A", DefaultForeground = "#E8EAF0", Create = () => new CurrencyWidget() },
+                DefaultWidth = 310, DefaultHeight = 340, DefaultBackground = "#1B1F2A", DefaultForeground = "#E8EAF0", Create = () => new CurrencyWidget() },
         };
 
         public static WidgetDef Definition(string id) => Defs.First(d => d.Id == id);

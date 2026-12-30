@@ -8,18 +8,18 @@ Four small desktop widgets for Windows in one lightweight program: **clipboard h
 
 | Widget | What it does |
 |---|---|
-| **Clipboard History** | Lists what you copy, newest first. Click an entry to copy it again, pin the ones you want to keep (pinned entries stay at the top and survive "Clear all"), remove single entries. Text only; copies that password managers mark as private are skipped. |
+| **Clipboard History** | Lists what you copy, newest first. Click an entry to copy it again, pin the ones you want to keep (pinned entries stay at the top and survive "Clear all"), remove single entries. Text only. |
 | **RSS Feed** | Headlines from one or more RSS or Atom feeds, merged and sorted by date. Click a headline to open it in your browser. |
 | **Sticky Notes** | Any number of notes in one widget, saved as you type. |
-| **Currency** | One currency pair (default USD to JOD, with quick picks for JPY/USD and EUR/USD): today's rate and the change over the last 1, 6 and 12 months. Rates come from the free, key-less [fawazahmed0 currency-api](https://github.com/fawazahmed0/exchange-api). |
+| **Currency** | One currency pair (default EUR/USD, with quick picks for USD/JOD and JPY/USD): today's rate and the change over the last 1, 6 and 12 months. Rates come from the free, key-less [fawazahmed0 currency-api](https://github.com/fawazahmed0/exchange-api). |
 
 ## Features
 
-- **Snap and resize together.** Drag a widget next to another one (side by side or stacked) and its edge snaps flush. Snapped widgets move as a group, and dragging a shared edge resizes the widgets on both sides at once. Hold Alt while dragging, or use right-click and Detach from group, to take one out.
+- **Snapping.** Drag a widget next to another one (side by side or stacked) and its edge snaps flush. Snapped widgets move together. Hold Alt while dragging, or use right-click and Detach from group, to take one out.
 - **Hover icons.** Each widget shows a gear (its settings) and an X (close) when you hover over it.
 - **Your colors.** Per widget: window transparency, window color, text color, keep-on-top.
 - **Starts with Windows**, and the overall settings (which widgets open at startup) live in one window you can open from the tray icon or the `Widget Settings` shortcut.
-- **One program, one tray icon.** Launching the exe again brings every open widget to the front, so you can pin it to the taskbar and use it as a "show my widgets" button.
+- **Tray icon.** Launching the exe again brings every open widget to the front, so you can pin it to the taskbar and use it as a "show my widgets" button.
 
 ## Run it
 
@@ -40,5 +40,3 @@ dotnet build -c Release -o "..\App"
 - `Source Code/Core` — the widget window frame, snapping and group logic (`SnapManager`), settings windows, tray menu.
 - `Source Code/Widgets` — the four widgets.
 - `Source Code/Theme.xaml`, `ModernTheme.xaml` — styles for the widgets and for the app's own windows.
-
-The screenshot above uses made-up data.

@@ -2,5 +2,8 @@
 App/
 bin/
 obj/
+# installer build output
+Installer/Build/
+Installer/Output/
 # shortcut that points at a path on this PC
 *.lnk

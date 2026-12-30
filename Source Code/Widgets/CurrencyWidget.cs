@@ -9,11 +9,15 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using Ellipse = System.Windows.Shapes.Ellipse;
+using Polygon = System.Windows.Shapes.Polygon;
+using Polyline = System.Windows.Shapes.Polyline;
+using Shape = System.Windows.Shapes.Shape;
 using System.Windows.Threading;
 
 namespace DesktopWidgetApp
 {
-    // Method: one currency pair (default USD to EUR). Shows today's rate, and how far it is up or down compared with 1 month, 6 months and
+    // Method: one currency pair (default EUR to USD). Shows today's rate, and how far it is up or down compared with 1 month, 6 months and
     //         12 months ago (percent change and the old rate). Rates come from the free, key-less "fawazahmed0 currency-api" (daily rates,
     //         about 200 currencies including KZT, JOD and crypto) through the jsDelivr CDN, with the Cloudflare Pages mirror as a fallback.
     //         Past rates never change, so they are cached on disk and fetched only once.
@@ -31,14 +35,17 @@ namespace DesktopWidgetApp
         private readonly TextBlock _status = Ui.Text("", 10.5, dim: true);
         private readonly List<(TextBlock change, TextBlock old)> _rows = new List<(TextBlock, TextBlock)>();
         private static readonly (string label, int months)[] Periods = { ("1 month", 1), ("6 months", 6), ("12 months", 12) };
+        private readonly Canvas _chart = new Canvas { Height = 64, ClipToBounds = true };
+        private readonly TextBlock _chartNote = Ui.Text("", 10.5, dim: true);
+        private List<double?> _series = new List<double?>();        // monthly rates, oldest first, last = today
         private DispatcherTimer _timer;
         private bool _loading;
 
-        private string Base => Cfg.Opt("Base", "USD").Trim().ToLowerInvariant();
-        private string Quote => Cfg.Opt("Quote", "JOD").Trim().ToLowerInvariant();
+        private string Base => Cfg.Opt("Base", "EUR").Trim().ToLowerInvariant();
+        private string Quote => Cfg.Opt("Quote", "USD").Trim().ToLowerInvariant();
 
-        // one-click choices in the settings: the user's own pair first, then the two biggest pairs
-        private static readonly (string b, string q)[] Presets = { ("USD", "JOD"), ("JPY", "USD"), ("EUR", "USD") };
+        // one-click choices in the settings; EUR/USD is the default
+        private static readonly (string b, string q)[] Presets = { ("EUR", "USD"), ("USD", "JOD"), ("JPY", "USD") };
 
         protected override void Build()
         {
@@ -68,8 +75,12 @@ namespace DesktopWidgetApp
 
             var stack = new StackPanel();
             stack.Children.Add(top); stack.Children.Add(_rate); stack.Children.Add(_sub); stack.Children.Add(rows);
+            _chart.Margin = new Thickness(0, 12, 0, 0);
+            _chart.SizeChanged += (s, e) => DrawChart();
+            stack.Children.Add(_chart);
+            _chartNote.Margin = new Thickness(0, 4, 0, 0); stack.Children.Add(_chartNote);
             _status.Margin = new Thickness(0, 8, 0, 0); stack.Children.Add(_status);
-            Child = stack;
+            Child = Ui.Scroll(stack);                      // scrolls instead of cutting rows off when the widget is made small
 
             _timer = new DispatcherTimer();
             _timer.Tick += (s, e) => _ = RefreshAsync();
@@ -102,8 +113,12 @@ namespace DesktopWidgetApp
                 _rate.Text = Format(now.Value);
                 _sub.Text = $"1 {b.ToUpperInvariant()} = {Format(now.Value)} {q.ToUpperInvariant()}";
 
-                var tasks = Periods.Select(p => Historical(b, q, DateTime.Today.AddMonths(-p.months))).ToList();
-                var past = await Task.WhenAll(tasks);
+                // one rate per month for the past 12 months (cached once fetched); the 1, 6 and 12 month rows and the chart both use these
+                var monthly = await Task.WhenAll(Enumerable.Range(1, 12).Select(m => Historical(b, q, DateTime.Today.AddMonths(-m))));
+                _series = new List<double?>(monthly.Reverse());       // oldest first
+                _series.Add(now.Value);
+                DrawChart();
+                var past = Periods.Select(p => monthly[p.months - 1]).ToArray();
                 for (int i = 0; i < Periods.Length; i++)
                 {
                     var (change, old) = _rows[i];
@@ -119,6 +134,39 @@ namespace DesktopWidgetApp
             }
             catch (Exception ex) { _status.Text = "Could not update: " + ex.Message; Log.Write("currency: " + ex); }
             finally { _loading = false; }
+        }
+
+        // line chart of the last 12 months (one point per month), with the highest and lowest month named underneath
+        private void DrawChart()
+        {
+            _chart.Children.Clear();
+            var pts = _series.Select((v, i) => (v, i)).Where(t => t.v != null).ToList();
+            if (pts.Count < 2 || _chart.ActualWidth < 20) { _chartNote.Text = ""; return; }
+            double min = pts.Min(t => t.v.Value), max = pts.Max(t => t.v.Value);
+            double w = _chart.ActualWidth, h = _chart.Height, pad = 6;
+            double span = max - min;
+            Func<int, double> x = i => pad + (w - 2 * pad) * i / (_series.Count - 1);
+            Func<double, double> y = v => span < 1e-12 ? h / 2 : pad + (h - 2 * pad) * (1 - (v - min) / span);
+
+            var line = new Polyline { StrokeThickness = 2, StrokeLineJoin = PenLineJoin.Round };
+            line.SetResourceReference(Shape.StrokeProperty, "Accent");
+            foreach (var t in pts) line.Points.Add(new Point(x(t.i), y(t.v.Value)));
+            var area = new Polygon { Opacity = 0.12 };
+            area.SetResourceReference(Shape.FillProperty, "Accent");
+            area.Points.Add(new Point(x(pts[0].i), h));
+            foreach (var p in line.Points) area.Points.Add(p);
+            area.Points.Add(new Point(x(pts[pts.Count - 1].i), h));
+            _chart.Children.Add(area); _chart.Children.Add(line);
+            var last = line.Points[line.Points.Count - 1];
+            var dot = new Ellipse { Width = 7, Height = 7 };
+            dot.SetResourceReference(Shape.FillProperty, "Accent");
+            Canvas.SetLeft(dot, last.X - 3.5); Canvas.SetTop(dot, last.Y - 3.5); _chart.Children.Add(dot);
+
+            var hi = pts.First(t => t.v == max); var lo = pts.First(t => t.v == min);
+            DateTime Month(int i) => DateTime.Today.AddMonths(i - (_series.Count - 1));
+            _chartNote.Text = span < 1e-12
+                ? $"Last 12 months: no movement ({Format(max)})"
+                : $"Last 12 months: high {Format(max)} ({Month(hi.i):MMM yyyy}), low {Format(min)} ({Month(lo.i):MMM yyyy})";
         }
 
         private static string Format(double v) => v >= 100 ? v.ToString("N2", CultureInfo.InvariantCulture) : v >= 1 ? v.ToString("0.0000", CultureInfo.InvariantCulture) : v.ToString("0.00000", CultureInfo.InvariantCulture);

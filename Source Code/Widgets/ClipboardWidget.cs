@@ -70,7 +70,6 @@ namespace DesktopWidgetApp
                 {
                     var data = Clipboard.GetDataObject();
                     if (data == null) return;
-                    if (data.GetDataPresent("ExcludeClipboardContentFromMonitorProcessing")) return;    // password managers set this
                     if (!data.GetDataPresent(DataFormats.UnicodeText)) return;
                     string text = Clipboard.GetText(TextDataFormat.UnicodeText);
                     if (string.IsNullOrWhiteSpace(text)) return;
