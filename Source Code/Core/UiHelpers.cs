@@ -24,7 +24,7 @@ namespace DesktopWidgetApp
             return b;
         }
 
-        public static Button Icon(string glyph, string tip, Action click)
+        public static Button Icon(object glyph, string tip, Action click)          // glyph: an icon-font character, or any element (a drawn icon)
         {
             var b = new Button { Content = glyph, ToolTip = tip };
             System.Windows.Automation.AutomationProperties.SetName(b, tip);          // the glyph is not readable text: name the button for screen readers and tests

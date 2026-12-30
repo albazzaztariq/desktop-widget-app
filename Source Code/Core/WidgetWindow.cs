@@ -27,6 +27,7 @@ namespace DesktopWidgetApp
         private readonly StackPanel _iconBar = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center, Opacity = 0 };
         private WidgetSettingsWindow _settings;
         private MenuItem _detachItem;
+        private readonly Button _unsnap;
 
         public WidgetWindow(WidgetDef def, WidgetConfig cfg)
         {
@@ -48,7 +49,9 @@ namespace DesktopWidgetApp
             _iconBar.Margin = new Thickness(0, 0, 6, 0);
             var gear = Ui.Icon("", "Settings", OpenSettings);
             var close = Ui.Icon("", "Close this widget", () => Close());
-            _iconBar.Children.Add(gear); _iconBar.Children.Add(close);
+            _unsnap = Ui.Icon(UnsnapIcon(), "Unsnap from the other widgets", Detach);      // only shown while this widget is snapped to others
+            _unsnap.Visibility = Visibility.Collapsed;
+            _iconBar.Children.Add(_unsnap); _iconBar.Children.Add(gear); _iconBar.Children.Add(close);
             var header = new Grid { Height = HeaderHeight, Background = Brushes.Transparent };
             header.Children.Add(title); header.Children.Add(_iconBar);
 
@@ -63,7 +66,11 @@ namespace DesktopWidgetApp
             Content = _chrome;
             ApplyAppearance();
 
-            MouseEnter += (s, e) => _iconBar.Opacity = 1;
+            MouseEnter += (s, e) =>
+            {
+                _unsnap.Visibility = string.IsNullOrEmpty(Config.GroupId) ? Visibility.Collapsed : Visibility.Visible;
+                _iconBar.Opacity = 1;
+            };
             MouseLeave += (s, e) => _iconBar.Opacity = 0;
             Activated += (s, e) => SnapManager.RaiseGroup(this);
             Widget.Attach(this);
@@ -87,11 +94,25 @@ namespace DesktopWidgetApp
             Topmost = Config.TopMost;
         }
 
+        // Icon for the unsnap button, drawn as lines: two corner brackets pulling apart (top-left and bottom-right) with short burst strokes
+        // between them. Content of the button is a Path in the widget's text colour.
+        private static UIElement UnsnapIcon()
+        {
+            var path = new System.Windows.Shapes.Path
+            {
+                Data = Geometry.Parse("M1,5.5 V1 H5.5  M15,10.5 V15 H10.5  M9.6,6.4 L12,4  M6.4,9.6 L4,12  M8,8 L8.01,8"),
+                StrokeThickness = 1.5, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round, StrokeLineJoin = PenLineJoin.Round,
+                Width = 16, Height = 16, Stretch = Stretch.None,
+            };
+            path.SetResourceReference(System.Windows.Shapes.Shape.StrokeProperty, "Fg");
+            return path;
+        }
+
         private ContextMenu BuildMenu()
         {
             var menu = new ContextMenu();
             var settings = new MenuItem { Header = "Settings…" }; settings.Click += (s, e) => OpenSettings();
-            _detachItem = new MenuItem { Header = "Detach from group" }; _detachItem.Click += (s, e) => Detach();
+            _detachItem = new MenuItem { Header = "Unsnap from group" }; _detachItem.Click += (s, e) => Detach();
             var close = new MenuItem { Header = "Close widget" }; close.Click += (s, e) => Close();
             menu.Items.Add(settings); menu.Items.Add(_detachItem); menu.Items.Add(new Separator()); menu.Items.Add(close);
             menu.Opened += (s, e) => _detachItem.IsEnabled = !string.IsNullOrEmpty(Config.GroupId);
@@ -107,11 +128,7 @@ namespace DesktopWidgetApp
         }
 
         /// <summary>Takes this widget out of its snapped group (it keeps its place; it just no longer moves or resizes with the others).</summary>
-        public void Detach()
-        {
-            Config.GroupId = null;
-            WidgetManager.SaveSettings();
-        }
+        public void Detach() => SnapManager.Unsnap(this);
 
         // ── position ──────────────────────────────────────────────────────────────
 
@@ -181,14 +198,6 @@ namespace DesktopWidgetApp
                 {
                     var r = Marshal.PtrToStructure<RECT>(lParam);
                     SnapManager.Moving(this, ref r);
-                    Marshal.StructureToPtr(r, lParam, false);
-                    handled = true; return (IntPtr)1;
-                }
-
-                case Native.WM_SIZING:
-                {
-                    var r = Marshal.PtrToStructure<RECT>(lParam);
-                    SnapManager.Sizing(this, (int)wParam, ref r);
                     Marshal.StructureToPtr(r, lParam, false);
                     handled = true; return (IntPtr)1;
                 }

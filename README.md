@@ -15,7 +15,7 @@ Four small desktop widgets for Windows in one lightweight program: **clipboard h
 
 ## Features
 
-- **Snapping.** Drag a widget next to another one (side by side or stacked) and its edge snaps flush. Snapped widgets move together. Hold Alt while dragging, or use right-click and Detach from group, to take one out.
+- **Snapping.** Drag a widget next to another one (side by side or stacked) and its edge snaps flush. Snapped widgets move together, but each one resizes on its own. To take one out, hover over it and click the unsnap icon, hold Alt while dragging, or right-click and choose Unsnap from group.
 - **Hover icons.** Each widget shows a gear (its settings) and an X (close) when you hover over it.
 - **Your colors.** Per widget: window transparency, window color, text color, keep-on-top.
 - **Starts with Windows**, and the overall settings (which widgets open at startup) live in one window you can open from the tray icon or the `Widget Settings` shortcut.

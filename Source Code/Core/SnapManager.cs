@@ -9,10 +9,10 @@ namespace DesktopWidgetApp
     //             Every widget in the same group moves with it by the same amount.
     //   Snapping: when a drag ends, any widget (or group) whose edge now touches the edge of another is joined into one group.
     //             A group is just a shared GroupId stored in each widget's config. Alt+drag or "Detach from group" takes one widget out.
-    //   Resizing: dragging an edge of a grouped widget moves the same edge on every group member that shares it: a neighbour touching that edge
-    //             (side by side, or stacked) has its touching edge moved, and a member whose own edge lines up with it (same side) is
-    //             resized the same way, so a snapped row or column grows and shrinks as one piece. Widgets stay at their minimum size at least.
-    //   Windows runs the actual drag and resize; this only adjusts the rectangle Windows proposes (WM_MOVING / WM_SIZING) and moves the others.
+    //   Resizing: every widget resizes by itself, snapped or not; nothing here touches the others while one is resized.
+    //   Unsnap:   Unsnap(w) takes one widget out of its group and moves it a few pixels away from the widgets it was touching (otherwise the
+    //             next drag would see the touching edges and snap them together again).
+    //   Windows runs the actual drag; this only adjusts the rectangle Windows proposes (WM_MOVING) and moves the others.
     internal static class SnapManager
     {
         private const int SnapPixels = 14;        // at 96 dpi; scaled with the window's display scaling
@@ -114,61 +114,6 @@ namespace DesktopWidgetApp
 
         private static int Overlap(int a1, int a2, int b1, int b2) => Math.Min(a2, b2) - Math.Max(a1, b1);
 
-        // ── resizing ──────────────────────────────────────────────────────────────
-
-        private struct Effect { public WidgetWindow Window; public char Edge; public char Var; }    // Edge: which side of the member moves; Var: which dragged side drives it
-
-        public static void Sizing(WidgetWindow w, int side, ref RECT r)
-        {
-            if (_members.Count <= 1 || !Start.TryGetValue(w, out RECT s)) return;
-            var d = new Dictionary<char, int> { ['L'] = r.Left - s.Left, ['R'] = r.Right - s.Right, ['T'] = r.Top - s.Top, ['B'] = r.Bottom - s.Bottom };
-            if (d.Values.All(v => v == 0)) return;
-
-            // which members' edges follow which edge of the dragged widget
-            var effects = new List<Effect>();
-            foreach (var m in _members)
-            {
-                if (m == w || !Start.TryGetValue(m, out RECT ms)) continue;
-                if (Math.Abs(ms.Right - s.Right) <= Touch) effects.Add(new Effect { Window = m, Edge = 'R', Var = 'R' });
-                if (Math.Abs(ms.Left - s.Right) <= Touch) effects.Add(new Effect { Window = m, Edge = 'L', Var = 'R' });
-                if (Math.Abs(ms.Left - s.Left) <= Touch) effects.Add(new Effect { Window = m, Edge = 'L', Var = 'L' });
-                if (Math.Abs(ms.Right - s.Left) <= Touch) effects.Add(new Effect { Window = m, Edge = 'R', Var = 'L' });
-                if (Math.Abs(ms.Bottom - s.Bottom) <= Touch) effects.Add(new Effect { Window = m, Edge = 'B', Var = 'B' });
-                if (Math.Abs(ms.Top - s.Bottom) <= Touch) effects.Add(new Effect { Window = m, Edge = 'T', Var = 'B' });
-                if (Math.Abs(ms.Top - s.Top) <= Touch) effects.Add(new Effect { Window = m, Edge = 'T', Var = 'T' });
-                if (Math.Abs(ms.Bottom - s.Top) <= Touch) effects.Add(new Effect { Window = m, Edge = 'B', Var = 'T' });
-            }
-
-            // keep every affected member at least its minimum size: limit how far each dragged edge may move
-            foreach (char v in new[] { 'L', 'R', 'T', 'B' })
-            {
-                if (d[v] == 0) continue;
-                int lo = int.MinValue, hi = int.MaxValue;
-                foreach (var e in effects.Where(x => x.Var == v))
-                {
-                    RECT ms = Start[e.Window];
-                    bool horizontal = e.Edge == 'L' || e.Edge == 'R';
-                    int size = horizontal ? ms.Width : ms.Height;
-                    int min = horizontal ? (int)Math.Ceiling(e.Window.MinWidth * e.Window.DpiScale) : (int)Math.Ceiling(e.Window.MinHeight * e.Window.DpiScale);
-                    int sign = (e.Edge == 'R' || e.Edge == 'B') ? 1 : -1;           // right / bottom edge moving outward grows the member; left / top shrinks it
-                    if (sign > 0) lo = Math.Max(lo, min - size); else hi = Math.Min(hi, size - min);
-                }
-                if (lo <= hi) d[v] = Math.Max(lo, Math.Min(hi, d[v]));
-            }
-
-            r = new RECT(s.Left + d['L'], s.Top + d['T'], s.Right + d['R'], s.Bottom + d['B']);
-            foreach (var grp in effects.GroupBy(e => e.Window))
-            {
-                RECT t = Start[grp.Key];
-                foreach (var e in grp)
-                {
-                    int delta = d[e.Var];
-                    switch (e.Edge) { case 'L': t.Left += delta; break; case 'R': t.Right += delta; break; case 'T': t.Top += delta; break; case 'B': t.Bottom += delta; break; }
-                }
-                Native.SetWindowPos(grp.Key.Handle, IntPtr.Zero, t.Left, t.Top, t.Width, t.Height, Native.SWP_NOZORDER | Native.SWP_NOACTIVATE);
-            }
-        }
-
         // ── end of a drag or resize ───────────────────────────────────────────────
 
         public static void End(WidgetWindow w)
@@ -185,6 +130,34 @@ namespace DesktopWidgetApp
                     if (Touching(ar, br)) Join(a, b);
                 }
             Start.Clear(); _members.Clear(); _others.Clear();
+            WidgetManager.SaveSettings();
+        }
+
+        /// <summary>Takes one widget out of its group and separates it from the widgets it was touching by a small gap.</summary>
+        public static void Unsnap(WidgetWindow w)
+        {
+            string gid = w.Config.GroupId;
+            w.Config.GroupId = null;
+            if (!string.IsNullOrEmpty(gid))
+            {
+                var rest = WidgetManager.Settings.Widgets.Where(c => c.GroupId == gid).ToList();
+                if (rest.Count <= 1) foreach (var c in rest) c.GroupId = null;           // a group of one is no group
+            }
+            if (w.Handle != IntPtr.Zero && Native.GetWindowRect(w.Handle, out RECT r))
+            {
+                int gap = (int)Math.Round(16 * w.DpiScale), dx = 0, dy = 0;
+                foreach (var o in All)
+                {
+                    if (o == w || !o.IsVisible || o.Handle == IntPtr.Zero || !Native.GetWindowRect(o.Handle, out RECT or) || !Touching(r, or)) continue;
+                    bool beside = Overlap(r.Top, r.Bottom, or.Top, or.Bottom) >= 12 && (Math.Abs(r.Right - or.Left) <= Touch || Math.Abs(r.Left - or.Right) <= Touch);
+                    if (beside) dx = Math.Abs(r.Right - or.Left) <= Touch ? -gap : gap;      // its right edge touched their left edge: move left, else move right
+                    else dy = Math.Abs(r.Bottom - or.Top) <= Touch ? -gap : gap;             // same idea, vertically
+                }
+                if (dx != 0 || dy != 0)
+                    Native.SetWindowPos(w.Handle, IntPtr.Zero, r.Left + dx, r.Top + dy, 0, 0, Native.SWP_NOSIZE | Native.SWP_NOZORDER | Native.SWP_NOACTIVATE);
+            }
+            Log.Write($"{w.Def.Id} unsnapped");
+            w.SaveBounds();
             WidgetManager.SaveSettings();
         }
 
