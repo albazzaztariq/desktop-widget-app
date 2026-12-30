@@ -1,0 +1,6 @@
+# build output
+App/
+bin/
+obj/
+# shortcut that points at a path on this PC
+*.lnk
